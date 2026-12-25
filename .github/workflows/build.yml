@@ -1,0 +1,39 @@
+name: Build
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { description: "Version tag, e.g. v0.1.0", required: true }
+      machine: { description: "Build machine", default: "macos-15-intel" }
+jobs:
+  mac:
+    runs-on: ${{ inputs.machine }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=10.13 -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+      - run: cmake --build build --config Release -j3 --target D110Editor_AU D110Editor_VST3 D110Editor_Standalone
+      - name: Check every binary runs on macOS 11 or older
+        run: |
+          cd build/D110Editor_artefacts/Release
+          for b in "AU/D110 Editor.component" "VST3/D110 Editor.vst3" "Standalone/D110 Editor.app"; do
+            for a in arm64 x86_64; do
+              v=$(vtool -arch $a -show-build "$b/Contents/MacOS/D110 Editor" | awk '/minos|version/{print $2; exit}')
+              echo "$b $a min macOS $v"
+              [ "${v%%.*}" -le 11 ] || { echo "Too new for Monterey"; exit 1; }
+            done
+            codesign --force --deep -s - "$b"
+          done
+          mkdir -p ~/Library/Audio/Plug-Ins/Components && cp -R "AU/D110 Editor.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          auval -v aumu Ed11 Trlb
+      - name: Installer
+        env: { TAG: "${{ inputs.tag }}" }
+        run: |
+          cd build/D110Editor_artefacts/Release && R=root && mkdir -p "$R/Library/Audio/Plug-Ins/Components" "$R/Library/Audio/Plug-Ins/VST3" "$R/Applications"
+          cp -R "AU/D110 Editor.component" "$R/Library/Audio/Plug-Ins/Components/"; cp -R "VST3/D110 Editor.vst3" "$R/Library/Audio/Plug-Ins/VST3/"; cp -R "Standalone/D110 Editor.app" "$R/Applications/"
+          pkgbuild --analyze --root "$R" c.plist && for i in 0 1 2; do plutil -replace $i.BundleIsRelocatable -bool NO c.plist || true; done
+          pkgbuild --root "$R" --component-plist c.plist --identifier com.transistorlabs.d110editor --version "${TAG#v}" "$GITHUB_WORKSPACE/D110-Editor-$TAG-Mac.pkg"
+          mkdir plugins && cp -R "AU/D110 Editor.component" "VST3/D110 Editor.vst3" plugins/ && ditto -c -k plugins "$GITHUB_WORKSPACE/D110-Editor-$TAG-Mac-plugins-only.zip"
+          cp "$GITHUB_WORKSPACE/docs/D110-Editor-Update-History.pdf" "$GITHUB_WORKSPACE/"
+      - uses: softprops/action-gh-release@v2
+        with: { tag_name: "${{ inputs.tag }}", files: "D110-Editor-*" }
+permissions: { contents: write }

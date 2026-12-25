@@ -6,6 +6,7 @@ static constexpr int W = 1280, H = 800; static const Colour blue(0xff4db4f0), wh
 Panel::Panel(EdProcessor& pr) : look(), edit(pr,look), parts(pr,look,*this), rhythm(pr,look,*this), memory(pr,look,*this), p(pr), e(pr.engine)
 {
     metal = ImageCache::getFromMemory(BinaryData::metal_jpg,BinaryData::metal_jpgSize); setLookAndFeel(&look); setSize(W,H); auto add = [&](TextButton& b, const String& t, std::function<void()> f) { b.setButtonText(t); b.getProperties().set("arrow",0); b.onClick = std::move(f); b.setWantsKeyboardFocus(false); addAndMakeVisible(b); };
+    logo.getProperties().set("clear",true); logo.setTitle("Open the Transistor Labs store"); logo.setMouseCursor(MouseCursor::PointingHandCursor); add(logo,"",[]{ URL("https://ticcoross.gumroad.com/").launchInDefaultBrowser(); }); logo.onStateChange = [this]{ repaint(0,0,270,110); };
     lcdB.getProperties().set("clear",true); add(lcdB,"",[this]{ if (naming) { finishNaming(true); return; } if (page==0) PartsPage::toneMenu(parts,e.part(),&lcdB,true); else if (page==1) parts.patchMenu(&lcdB); });
     const char* tn[4] = {"TONE","PARTS","RHYTHM","MEMORY"}; for (int i=0;i<4;i++) add(tabs[i],tn[i],[this,i]{ setPage(i); }); for (int i=0;i<8;i++) { add(partB[i],String(i+1),[this,i]{ e.setPart(i); refresh(); }); partB[i].setTitle("Part " + String(i+1)); }
     add(get,"GET",[this]{ if (!e.canReceive) { say(e.canSend ? "Needs both cables" : "Choose a MIDI port"); if (!e.canSend) setPage(3); return; } p.ask = false; p.clearUndo(); p.patchIx = -1; e.getCurrent(); refresh(); }); add(write,"WRITE",[this]{ writeMenu(); }); add(aboutB,"ABOUT",[this]{ showAbout(true); });
@@ -17,7 +18,7 @@ Panel::Panel(EdProcessor& pr) : look(), edit(pr,look), parts(pr,look,*this), rhy
 Panel::~Panel() { setLookAndFeel(nullptr); }
 void Panel::resized()
 {
-    lcdB.setBounds(270,20,410,76); for (int i=0;i<4;i++) tabs[i].setBounds(916+i*87,20,83,36); for (int i=0;i<8;i++) partB[i].setBounds(694+(i%4)*53,20+(i/4)*40,49,36); get.setBounds(916,60,83,36); write.setBounds(1003,60,83,36); aboutB.setBounds(1090,60,83,36);
+    logo.setBounds(14,22,244,70); lcdB.setBounds(270,20,410,76); for (int i=0;i<4;i++) tabs[i].setBounds(916+i*87,20,83,36); for (int i=0;i<8;i++) partB[i].setBounds(694+(i%4)*53,20+(i/4)*40,49,36); get.setBounds(916,60,83,36); write.setBounds(1003,60,83,36); aboutB.setBounds(1090,60,83,36);
     for (Component* c : {static_cast<Component*>(&edit),static_cast<Component*>(&parts),static_cast<Component*>(&rhythm),static_cast<Component*>(&memory)}) c->setBounds(0,110,W,690); nameBox.setBounds(290,38,370,40); cover.setBounds(0,0,W,H); answers[0].setBounds(456,520,176,46); answers[1].setBounds(648,520,176,46);
 }
 void Panel::setPage(int i) { page = i; edit.setVisible(i==0); parts.setVisible(i==1); rhythm.setVisible(i==2); memory.setVisible(i==3); refresh(); }
@@ -68,7 +69,7 @@ void Panel::paintCover(Graphics& g)
 }
 void Panel::paint(Graphics& g)
 {
-    g.drawImage(metal,getLocalBounds().toFloat()); g.setColour(white); g.setFont(look.text(17.f,true)); g.drawText("Transistor Labs",20,28,236,20,Justification::centredLeft); g.setColour(blue); g.setFont(look.wideFont(30.f)); g.drawText("D110 EDITOR",19,52,240,40,Justification::centredLeft);
+    g.drawImage(metal,getLocalBounds().toFloat()); g.setColour(logo.isOver() ? Colour(0xff8fd2fa) : white); g.setFont(look.text(17.f,true)); g.drawText("Transistor Labs",20,28,236,20,Justification::centredLeft); g.setColour(blue); g.setFont(look.wideFont(30.f)); g.drawText("D110 EDITOR",19,52,240,40,Justification::centredLeft);
     { const int cols = withParts() ? 20 : 31; const Rectangle<float> r(270,20,withParts() ? 410.f : 632.f,76); Look::lcd(g,r,8,8); const float k = withParts() ? 3.16f : 3.25f; const Point<float> o { r.getCentreX()-float(cols*6-1)*k/2, r.getCentreY()-8*k };
       if (!naming) { g.setColour(Colour(0xff87a74c)); for (int i=0;i<cols;i++) for (int y : {0,9}) g.fillRect(o.x+float(i*6)*k,o.y+float(y)*k,4.88f*k,7.2f*k); String a, b; const int q = e.part(), key = rhythm.key();
         if (page==0) { a = "Part " + String(q+1) + ": " + String(e.toneName(q)); b = String(e.partTone(q)).upToFirstOccurrenceOf(" ",false,false) + " " + String::charToString(juce_wchar('A'+layer)) + ": " + String(e.waveName(e.layerWave(layer))); if (!e.timbres[size_t(q)].valid) b = String::charToString(juce_wchar('A'+layer)) + ": " + String(e.waveName(e.layerWave(layer))); }

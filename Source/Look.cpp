@@ -24,9 +24,9 @@ void Look::drawButtonText(Graphics& g, TextButton& b, bool, bool)
     const int kind = b.getProperties()["arrow"]; auto r = b.getLocalBounds().toFloat(); const bool on = b.getToggleState(), tabby = b.getProperties()["tab"]; const Colour fg = on ? Colour(0xff8fd2fa) : Colour(0xfff2f4f5).withAlpha(b.isEnabled() ? 1.f : .4f);
     auto f = text(b.getWidth() < 64 ? 13.f : b.getWidth() < 78 ? 14.f : 15.f); g.setFont(f); const float tw = b.getButtonText().isEmpty() ? 0.f : GlyphArrangement::getStringWidth(f, b.getButtonText()); g.setColour(fg);
     if (tabby) { g.drawText(b.getButtonText(), r.withTrimmedBottom(8), Justification::centred); g.setColour(on ? Colour(0xff4db4f0) : Colour(0xff3a3d40)); g.fillRect(Rectangle<float>(34,3).withCentre({r.getCentreX(), r.getBottom()-9})); return; }
-    const float aw = kind ? 8.f : 0.f, gap = kind && tw > 0 ? 12.f : 0.f; float x = r.getCentreX() - (tw+aw+gap)/2;
+    const float aw = kind ? 8.f : 0.f, gap = kind && tw > 0 ? 12.f : 0.f; float x = r.getCentreX() - (tw+aw+gap)/2 - (b.getProperties()["menu"] ? 10.f : 0.f);
     auto arrow = [&](float ax, bool left) { Path q; const float cy = r.getCentreY(); q.startNewSubPath(ax + (left ? aw : 0), cy-6); q.lineTo(ax + (left ? 0 : aw), cy); q.lineTo(ax + (left ? aw : 0), cy+6); g.strokePath(q, PathStrokeType(2.2f)); };
-    if (kind < 0) { arrow(x, true); x += aw+gap; } if (tw > 0) g.drawText(b.getButtonText(), Rectangle<float>(x, r.getY(), tw+2, r.getHeight()), Justification::centredLeft); if (kind > 0) arrow(x+tw+gap, false);
+    if (kind < 0) { arrow(x, true); x += aw+gap; } if (tw > 0) g.drawText(b.getButtonText(), Rectangle<float>(x, r.getY(), tw+2, r.getHeight()), Justification::centredLeft); if (kind > 0) arrow(x+tw+gap, false); if (b.getProperties()["menu"]) { Path q; const float ax = x+tw+16, cy = r.getCentreY(); q.startNewSubPath(ax-4.5f,cy-2.5f); q.lineTo(ax,cy+2.5f); q.lineTo(ax+4.5f,cy-2.5f); g.strokePath(q,PathStrokeType(2.f)); }
 }
 void Look::drawRotarySlider(Graphics& g, int x, int y, int w, int h, float pos, float, float, Slider& s)
 {

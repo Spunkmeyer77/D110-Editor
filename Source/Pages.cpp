@@ -8,6 +8,8 @@ static String signedText(int v) { return (v>0 ? "+" : "") + String(v); }
 static String panText(int v) { return v<7 ? String(7-v) + ">" : v>7 ? "<" + String(v-7) : String("><"); }
 static String outText(int v) { return v<2 ? String("MIX") : String(v-1); }
 
+static void chevron(Graphics& g, float x, float y, float s = 5.f) { Path q; q.startNewSubPath(x-s,y-s*.6f); q.lineTo(x,y+s*.6f); q.lineTo(x+s,y-s*.6f); g.setColour(kInk); g.strokePath(q,PathStrokeType(s>4 ? 2.4f : 1.6f)); }
+
 void ValueBox::paint(Graphics& g)
 {
     const auto r = getLocalBounds().toFloat(); const float a = isEnabled() ? 1.f : .35f; g.setColour(Colour(0xff0a0b0b)); g.fillRoundedRectangle(r,3); g.setColour(Colour(0xff6b7073).withAlpha(a)); g.drawRoundedRectangle(r.reduced(.5f),3,1); if (!isEnabled()) return;
@@ -49,12 +51,27 @@ void PartsPage::stepPatch(int d)
 {
     const auto l = e.library(); if (!l.count(2)) { host.say("Press GET ALL first"); return; } int i = p.patchIx; for (int k=0;k<64;k++) { i = i<0 ? (d>0 ? 0 : 63) : (i+d+64)%64; if (l.hasPatch[size_t(i)]) break; } if (e.loadPatch(i)) { p.patchIx = i; p.clearUndo(); host.changed(); }
 }
-void PartsPage::toneMenu(Page& pg, int q, Component* target)
+PopupMenu PartsPage::toneList(Page& pg, int q, bool rename)
 {
-    PopupMenu m; m.setLookAndFeel(&pg.look); auto& e = pg.e; auto& t = e.timbres[size_t(q)]; if (!t.valid) return; const char* g[4] = {"Preset a","Preset b","Internal","Rhythm"}; for (int i=0;i<4;i++) { PopupMenu s; for (int n=0;n<64;n++) { if (n && n%16==0) s.addColumnBreak(); const auto nm = e.toneAt(i,n); s.addItem(i*64+n+1,String::charToString(juce_wchar("abir"[i])) + two(n+1) + "  " + (nm.empty() ? String("-") : String(nm)),true,(t.get(0)&3)==i && t.get(1)==n); } m.addSubMenu(g[i],s); }
-    Component::SafePointer<Page> sp(&pg); m.showMenuAsync(PopupMenu::Options().withTargetComponent(target),[sp,q](int r) { if (r>0 && sp) { sp->e.selectTone(q,(r-1)>>6,(r-1)&63); sp->p.clearUndo(); sp->host.changed(); } });
+    PopupMenu m; m.setLookAndFeel(&pg.look); auto& e = pg.e; auto& t = e.timbres[size_t(q)]; const char* g[4] = {"Preset a","Preset b","Internal","Rhythm"};
+    for (int i=0;i<256;i++) { const int k = i>>6, n = i&63; if (n%32==0) { if (i) m.addColumnBreak(); m.addSectionHeader(g[k]); } const auto nm = String(e.toneAt(k,n)); m.addItem(i+1,String::charToString(juce_wchar("abir"[k])) + two(n+1) + "  " + (nm.isEmpty() ? String("-") : nm),true,(t.get(0)&3)==k && t.get(1)==n); }
+    if (rename) { m.addSeparator(); m.addItem(9000,"Rename this tone..."); } return m;
 }
-void PartsPage::mouseUp(const MouseEvent& m) { for (int q=0;q<8;q++) if (toneBox(q).contains(m.getPosition())) { struct Spot : Component {}; toneMenu(*this,q,&rows[q].pick); return; } if (Rectangle<int>(86,48,338,70).contains(m.getPosition()) && e.sys.valid) host.rename(true); }
+void PartsPage::toneMenu(Page& pg, int q, Component* target, bool rename)
+{
+    if (!pg.e.timbres[size_t(q)].valid) { pg.host.say("Press GET first"); return; } Component::SafePointer<Page> sp(&pg);
+    toneList(pg,q,rename).showMenuAsync(PopupMenu::Options().withTargetComponent(target).withStandardItemHeight(22),[sp,q](int r) { if (r<=0 || !sp) return; if (r==9000) { sp->host.rename(false); return; } sp->e.selectTone(q,(r-1)>>6,(r-1)&63); sp->p.clearUndo(); sp->host.changed(); });
+}
+PopupMenu PartsPage::patchList()
+{
+    PopupMenu m; m.setLookAndFeel(&look); const auto l = e.library(); if (!l.count(2)) m.addItem(9001,"Press GET ALL on the MEMORY page to see the patches",false);
+    else for (int i=0;i<64;i++) { if (i%16==0) { if (i) m.addColumnBreak(); m.addSectionHeader("Banks " + String(i/8+1) + "-" + String(i/8+2)); } auto nm = String(e.patchAt(i)); if (nm.startsWith("Patch  ")) { StringArray t; for (int q=0;q<8 && t.size()<2;q++) { const auto* z = l.patch[size_t(i)].data()+31+12*q; if (l.patch[size_t(i)][size_t(22+q)]<16) { const auto x = String(e.toneAt(z[0]&3,z[1]&63)); if (x.isNotEmpty()) t.addIfNotAlreadyThere(x); } } if (t.size()) nm = t.joinIntoString("+"); }      // factory names are only numbers
+        m.addItem(i+1,"I-" + String(i/8+1) + String(i%8+1) + "  " + (nm.isEmpty() ? String("-") : nm),l.hasPatch[size_t(i)],i==p.patchIx); }
+    m.addSeparator(); m.addItem(9000,"Rename this patch...",e.sys.valid); return m;
+}
+void PartsPage::choosePatch(int r) { if (r==9000) { host.rename(true); return; } if (r>0 && r<=64 && e.loadPatch(r-1)) { p.patchIx = r-1; p.clearUndo(); host.say("Patch loaded"); host.changed(); } }
+void PartsPage::patchMenu(Component* target) { Component::SafePointer<PartsPage> s(this); patchList().showMenuAsync(PopupMenu::Options().withTargetComponent(target).withStandardItemHeight(22),[s](int r) { if (s) s->choosePatch(r); }); }
+void PartsPage::mouseUp(const MouseEvent& m) { for (int q=0;q<8;q++) if (toneBox(q).contains(m.getPosition())) { toneMenu(*this,q,&rows[q].prev); return; } if (Rectangle<int>(86,48,338,70).contains(m.getPosition())) patchMenu(&pPrev); }
 void PartsPage::resized()
 {
     pPrev.setBounds(34,48,44,70); pNext.setBounds(432,48,44,70); type.setBounds(518,68,176,34); time.setBounds(0,0,50,50); time.setCentrePosition(772,75); level.setBounds(0,0,50,50); level.setCentrePosition(921,75); tune.setBounds(0,0,50,50); tune.setCentrePosition(1142,75);
@@ -68,10 +85,10 @@ void PartsPage::refresh()
 void PartsPage::paint(Graphics& g)
 {
     heading(g,"PATCH",{20,0,470,130}); heading(g,"REVERB",{504,0,506,130}); heading(g,"TUNING",{1024,0,236,130}); g.setColour(kWhite); g.setFont(look.text(15.f)); g.drawText(p.patchIx>=0 ? "Bank " + String(p.patchIx/8+1) + ", number " + String(p.patchIx%8+1) : String(),34,11,442,22,Justification::centredRight); g.setFont(look.text(14.5f)); g.drawText("Type",518,46,100,17,Justification::centredLeft);
-    { const Rectangle<float> r(86,48,338,70); Look::lcd(g,r,8,8); const float k = 3.15f; const Point<float> o { r.getCentreX()-48*k, r.getCentreY()-8*k }; g.setColour(Colour(0xff87a74c)); for (int i=0;i<16;i++) for (int y : {0,9}) g.fillRect(o.x+float(i*6)*k,o.y+float(y)*k,4.88f*k,7.2f*k); RectangleList<float> d; Look::dots(d,p.patchIx>=0 ? "I-" + String(p.patchIx/8+1) + String(p.patchIx%8+1) : String("Current patch"),0,0,o,k); Look::dots(d,String(e.patchName()),0,9,o,k); g.setColour(kInk); g.fillRectList(d); }
+    { const Rectangle<float> r(86,48,338,70); Look::lcd(g,r,8,8); const float k = 3.15f; const Point<float> o { r.getCentreX()-48*k, r.getCentreY()-8*k }; g.setColour(Colour(0xff87a74c)); for (int i=0;i<16;i++) for (int y : {0,9}) g.fillRect(o.x+float(i*6)*k,o.y+float(y)*k,4.88f*k,7.2f*k); RectangleList<float> d; Look::dots(d,p.patchIx>=0 ? "I-" + String(p.patchIx/8+1) + String(p.patchIx%8+1) : String("Current patch"),0,0,o,k); Look::dots(d,String(e.patchName()),0,9,o,k); g.setColour(kInk); g.fillRectList(d); chevron(g,r.getRight()-20,r.getCentreY()+1); }
     knobText(g,time,String(e.sys.get(2)+1)); knobText(g,level,String(e.sys.get(3))); knobText(g,tune,String(427.5+e.sys.get(0)*30.1/127,1) + " Hz");
     Look::well(g,{20,144,1240,526}); g.setColour(kWhite); g.setFont(look.text(14.5f)); auto head = [&](const char* t, int x, int w) { g.drawText(t,x-15,156,w+30,26,Justification::centred); }; head("Part",34,52); head("Tone",104,208); head("Level",329,122); for (auto& c : kCols) head(c.name,c.x+20,c.w);
-    for (int q=0;q<9;q++) { const auto b = toneBox(q).toFloat(); Look::lcd(g,b,4,4); RectangleList<float> d; const auto t = q<8 ? String(e.partTone(q)) : String("Rhythm keys"); const float k = 1.5f; Look::dots(d,t.substring(0,14),0,0,{b.getX()+11,b.getCentreY()-3.5f*k},k); g.setColour(kInk); g.fillRectList(d); const auto& r = rows[q]; g.setColour(kValue); g.setFont(look.text(16.f)); if (e.timbres[size_t(q)].valid) g.drawText(String(e.timbres[size_t(q)].get(8)),411,r.level.getY(),40,32,Justification::centredRight);
+    for (int q=0;q<9;q++) { const auto b = toneBox(q).toFloat(); Look::lcd(g,b,4,4); RectangleList<float> d; const auto t = q<8 ? String(e.partTone(q)) : String("Rhythm keys"); const float k = 1.5f; Look::dots(d,t.substring(0,14),0,0,{b.getX()+8,b.getCentreY()-3.5f*k},k); g.setColour(kInk); g.fillRectList(d); if (q<8 && e.timbres[size_t(q)].valid) chevron(g,b.getRight()-9,b.getBottom()-9,3.f); const auto& r = rows[q]; g.setColour(kValue); g.setFont(look.text(16.f)); if (e.timbres[size_t(q)].valid) g.drawText(String(e.timbres[size_t(q)].get(8)),411,r.level.getY(),40,32,Justification::centredRight);
         for (int c=0;c<8 && q==8;c++) { g.setColour(Colour(0xff6b7073).withAlpha(.35f)); g.drawRoundedRectangle(rows[8].box[c].getBounds().toFloat().reduced(.5f),3,1); } }
     const int sum = e.sys.valid ? e.reserved() : 0; bool lost = false; for (int q=0;q<8;q++) lost |= e.timbres[size_t(q)].valid && e.timbres[size_t(q)].get(6)>5; lost &= e.sys.valid && e.sys.get(1)!=8;
     g.setFont(look.text(15.5f)); g.setColour(sum>32 ? Colour(0xffff8a7a) : kWhite); g.drawText(sum>32 ? "The D-110 has 32 voices. Reserve fewer." : lost ? "Outputs 5 and 6 only work when the reverb is off." : "",34,636,600,22,Justification::centredLeft); if (e.sys.valid) g.drawText("Voices reserved: " + String(sum) + " of 32",846,636,400,22,Justification::centredRight);

@@ -6,6 +6,7 @@ static constexpr int W = 1280, H = 800; static const Colour blue(0xff4db4f0), wh
 Panel::Panel(EdProcessor& pr) : look(), edit(pr,look), parts(pr,look,*this), rhythm(pr,look,*this), memory(pr,look,*this), p(pr), e(pr.engine)
 {
     metal = ImageCache::getFromMemory(BinaryData::metal_jpg,BinaryData::metal_jpgSize); setLookAndFeel(&look); setSize(W,H); auto add = [&](TextButton& b, const String& t, std::function<void()> f) { b.setButtonText(t); b.getProperties().set("arrow",0); b.onClick = std::move(f); b.setWantsKeyboardFocus(false); addAndMakeVisible(b); };
+    lcdB.getProperties().set("clear",true); add(lcdB,"",[this]{ if (naming) { finishNaming(true); return; } if (page==0) PartsPage::toneMenu(parts,e.part(),&lcdB,true); else if (page==1) parts.patchMenu(&lcdB); });
     const char* tn[4] = {"TONE","PARTS","RHYTHM","MEMORY"}; for (int i=0;i<4;i++) add(tabs[i],tn[i],[this,i]{ setPage(i); }); for (int i=0;i<8;i++) { add(partB[i],String(i+1),[this,i]{ e.setPart(i); refresh(); }); partB[i].setTitle("Part " + String(i+1)); }
     add(get,"GET",[this]{ if (!e.canReceive) { say(e.canSend ? "Needs both cables" : "Choose a MIDI port"); if (!e.canSend) setPage(3); return; } p.ask = false; p.clearUndo(); p.patchIx = -1; e.getCurrent(); refresh(); }); add(write,"WRITE",[this]{ writeMenu(); }); add(aboutB,"ABOUT",[this]{ showAbout(true); });
     addChildComponent(edit); addChildComponent(parts); addChildComponent(rhythm); addChildComponent(memory); edit.onPartial = [this](int l){ setLayer(l); }; edit.say = [this](const String& t){ say(t); }; edit.changed = [this]{ refresh(); };
@@ -16,13 +17,13 @@ Panel::Panel(EdProcessor& pr) : look(), edit(pr,look), parts(pr,look,*this), rhy
 Panel::~Panel() { setLookAndFeel(nullptr); }
 void Panel::resized()
 {
-    for (int i=0;i<4;i++) tabs[i].setBounds(916+i*87,20,83,36); for (int i=0;i<8;i++) partB[i].setBounds(694+(i%4)*53,20+(i/4)*40,49,36); get.setBounds(916,60,83,36); write.setBounds(1003,60,83,36); aboutB.setBounds(1090,60,83,36);
+    lcdB.setBounds(270,20,410,76); for (int i=0;i<4;i++) tabs[i].setBounds(916+i*87,20,83,36); for (int i=0;i<8;i++) partB[i].setBounds(694+(i%4)*53,20+(i/4)*40,49,36); get.setBounds(916,60,83,36); write.setBounds(1003,60,83,36); aboutB.setBounds(1090,60,83,36);
     for (Component* c : {static_cast<Component*>(&edit),static_cast<Component*>(&parts),static_cast<Component*>(&rhythm),static_cast<Component*>(&memory)}) c->setBounds(0,110,W,690); nameBox.setBounds(290,38,370,40); cover.setBounds(0,0,W,H); answers[0].setBounds(456,520,176,46); answers[1].setBounds(648,520,176,46);
 }
 void Panel::setPage(int i) { page = i; edit.setVisible(i==0); parts.setVisible(i==1); rhythm.setVisible(i==2); memory.setVisible(i==3); refresh(); }
 void Panel::refresh()
 {
-    for (int i=0;i<4;i++) tabs[i].setToggleState(i==page,dontSendNotification); for (int i=0;i<8;i++) { partB[i].setVisible(withParts()); partB[i].setToggleState(i==e.part(),dontSendNotification); } nameBox.setVisible(naming); for (auto& b : answers) b.setVisible(asking);
+    for (int i=0;i<4;i++) tabs[i].setToggleState(i==page,dontSendNotification); for (int i=0;i<8;i++) { partB[i].setVisible(withParts()); partB[i].setToggleState(i==e.part(),dontSendNotification); } nameBox.setVisible(naming); lcdB.setVisible(page<2); lcdB.setTitle(page==0 ? "Choose a tone from a list" : "Choose a patch from a list"); for (auto& b : answers) b.setVisible(asking);
     if (page==0) edit.refresh(layer); else if (page==1) parts.refresh(); else if (page==2) rhythm.refresh(); else memory.refresh(); repaint();
 }
 void Panel::timerCallback()
@@ -33,7 +34,7 @@ void Panel::timerCallback()
 }
 void Panel::rename(bool patch) { if (patch ? !e.sys.valid : !e.isOpen()) return; naming = true; namingPatch = patch; nameBox.setText(patch ? e.patchName() : e.toneName(e.part())); refresh(); nameBox.grabKeyboardFocus(); nameBox.selectAll(); }
 void Panel::finishNaming(bool ok) { if (!naming) return; naming = false; if (ok) { const auto s = nameBox.getText().toStdString(); if (namingPatch) e.setPatchName(s); else e.setToneName(s); } refresh(); }
-void Panel::mouseUp(const MouseEvent& m) { if (naming) { finishNaming(true); return; } if (Rectangle<int>(270,20,410,76).contains(m.getPosition()) && page<2) rename(page==1); }
+void Panel::mouseUp(const MouseEvent& m) { if (naming) { finishNaming(true); return; } ignoreUnused(m); }
 void Panel::writeMenu()
 {
     PopupMenu m; m.setLookAndFeel(&look); const char* n[3] = {"Patch","Timbre","Tone"}; for (int k=2;k>=0;k--) { PopupMenu s; for (int i=0;i<(k==1 ? 128 : 64);i++) { if (i && i%16==0) s.addColumnBreak(); const auto nm = String(k==0 ? e.patchAt(i) : k==1 ? e.timbreAt(i) : e.libTone(i)); s.addItem(k*1000+i+1,memory.slotName(k,i) + "  " + (nm.isEmpty() ? String("-") : nm)); } m.addSubMenu("Store " + String(n[k]).toLowerCase() + (k ? " of part " + String(e.part()+1) : String()) + " in the D-110",s); }
@@ -79,6 +80,7 @@ void Panel::paint(Graphics& g)
 }
 void Panel::paintOverChildren(Graphics& g)
 {
+    if (page<2 && !naming && !cover.isVisible() && (page==0 ? e.timbres[size_t(e.part())].valid.load() : e.anyValid())) { Path q; const float ax = 660.f, ay = 58; q.startNewSubPath(ax-5,ay-3); q.lineTo(ax,ay+3); q.lineTo(ax+5,ay-3); g.setColour(Colour(0xff17200a)); g.strokePath(q,PathStrokeType(2.4f)); }
     if (page!=0 || cover.isVisible()) return; const bool open = e.isOpen();
     for (int l=0;l<4;l++) { const Rectangle<float> r(20.f+142.f*float(l),110,134,84); const bool sel = l==layer, on = open && e.layerOn(l); g.setColour(sel ? blue : Colour(0xff050505)); g.drawRoundedRectangle(r.reduced(1),3,2); g.setFont(look.wideFont(26.f)); g.setColour(sel ? blue : white); g.drawText(String::charToString(juce_wchar('A'+l)),r.withTrimmedLeft(12).withHeight(38).translated(0,3),Justification::centredLeft); if (!open) continue;
         g.setColour(white.withAlpha(on ? 1.f : .5f)); g.setFont(look.text(16.f,true)); g.drawText(e.waveName(e.layerWave(l)),r.withTrimmedLeft(12).withTrimmedTop(50).withHeight(22),Justification::centredLeft); const auto led = Rectangle<float>(12,12).withCentre({r.getRight()-17,r.getY()+21}); g.setColour(on ? blue : Colour(0xff2a2d2f)); g.fillEllipse(led); g.setColour(Colours::black); g.drawEllipse(led,1); g.setColour(white); g.setFont(look.text(13.f)); g.drawText(on ? "ON" : "OFF",Rectangle<float>(led.getX()-36,led.getY()-2,30,16),Justification::centredRight); }

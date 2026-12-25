@@ -17,7 +17,7 @@ struct Page : juce::Component { Page(EdProcessor& pr, Look& l, Host& h) : p(pr),
     void button(juce::TextButton&, const juce::String& text, int arrow, std::function<void()>); void knob(juce::Slider&, const juce::String& name, int max, std::function<void(int)>); void heading(juce::Graphics&, const juce::String&, juce::Rectangle<int> well) const; void knobText(juce::Graphics&, juce::Slider&, const juce::String& value) const; };
 
 class PartsPage : public Page { public:
-    PartsPage(EdProcessor&, Look&, Host&); void refresh() override; void paint(juce::Graphics&) override; void resized() override; void mouseUp(const juce::MouseEvent&) override; static void toneMenu(Page&, int part, juce::Component* target); void stepPatch(int);
+    PartsPage(EdProcessor&, Look&, Host&); void refresh() override; void paint(juce::Graphics&) override; void resized() override; void mouseUp(const juce::MouseEvent&) override; static juce::PopupMenu toneList(Page&, int part, bool rename); static void toneMenu(Page&, int part, juce::Component* target, bool rename = false); juce::PopupMenu patchList(); void patchMenu(juce::Component*); void choosePatch(int); void stepPatch(int);
 private: struct Row { juce::TextButton pick, prev, next; LevelBar level; ValueBox box[10]; }; Row rows[9]; juce::TextButton pPrev, pNext; juce::ComboBox type; juce::Slider time, level, tune; static juce::Rectangle<int> toneBox(int r) { return {134, 189+r*50, 148, 40}; } };
 
 class RhythmPage : public Page { public:
